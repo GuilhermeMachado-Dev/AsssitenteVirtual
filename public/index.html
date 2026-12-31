@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR" data-mode="estudos">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assistente IA</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/auralis.css">
+  <script defer src="js/app.js"></script>
+  <script defer src="js/firebase-config.js"></script>
+  <script defer src="js/calendar.js"></script>
+  <script defer src="js/account.js"></script>
+  <script defer src="js/motion.js"></script>
+</head>
+<body>
+<div class="atmosphere" aria-hidden="true"><canvas id="atmosphere"></canvas></div>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><span class="atom" aria-hidden="true">⚛</span><div><strong>Assistente <em>IA.</em></strong><small>Seu copiloto de estudos e projetos</small></div></div>
+    <nav class="switch" aria-label="Modo"><button data-mode="estudos">Estudos</button><button data-mode="projetos">Projetos</button></nav>
+    <div class="utilities"><span class="local"><i></i> <span id="sync-status" role="status">Neste navegador</span></span><button id="account" class="action" hidden>Entrar</button><button id="bell" class="icon bell" aria-label="Notificações" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-9 13a2 2 0 0 0 4 0"/></svg><b id="unread" hidden></b></button></div>
+    <section id="notifications" class="panel notifications" aria-label="Notificações" hidden></section>
+  </header>
+  <section class="skills" aria-label="Habilidades"><span>Habilidades</span><div id="skills"></div></section>
+  <main class="dashboard">
+    <details class="sidebar" open>
+      <summary>Agenda e checklist</summary><div class="sidebar-panels">
+      <section class="panel agenda">
+        <div class="heading"><h2><span aria-hidden="true">▦</span> Agenda</h2><button class="icon" data-add="event" aria-label="Nova atividade">+</button></div>
+        <div class="datebar"><button class="icon" id="prev" aria-label="Dia anterior">‹</button><label><span id="date-label"></span><input id="date" type="date" aria-label="Escolher data"></label><button class="icon" id="next" aria-label="Dia seguinte">›</button></div>
+        <div class="panel-footer"><button id="connect-calendar" class="link" hidden>Conectar Google Agenda</button><small id="calendar-status" role="status"></small></div>
+        <div id="events" class="entries"></div>
+        <div class="panel-footer"><button class="link" data-add="event">+ Nova atividade</button><button class="link subtle" id="today">Hoje</button></div>
+      </section>
+      <section class="panel checklist">
+        <div class="heading"><h2><span aria-hidden="true">☑</span> Checklist</h2><span class="pill" id="count"></span></div>
+        <div class="check-context"><label for="context">Contexto</label><div><select id="context"></select><button class="icon" data-add="context" aria-label="Novo assunto ou projeto">+</button></div></div>
+        <div id="tasks" class="entries"></div>
+        <div class="panel-footer"><button class="link" data-add="task">+ Novo item</button></div>
+        <div class="progress"><div><span>Progresso</span><strong id="percentage"></strong></div><progress id="progress" max="100" value="0"></progress></div>
+      </section>
+    </div></details>
+    <section class="hero" aria-label="Humanoide">
+      <div class="hero-art"><div class="halo"></div><img src="assets/humanoide-sem-atomo.webp" alt="Humanoide holográfico com órbitas luminosas"><canvas id="hologram" aria-hidden="true"></canvas><span class="pulse"></span></div>
+      <div class="hero-copy"><h1>Seu Agente <em>Orbital Triplo</em></h1><p id="tagline"></p></div>
+    </section>
+    <section class="panel chat">
+      <div class="heading"><h2><span aria-hidden="true">◌</span> Chat</h2><span class="pill" id="ai-badge">Conectando IA…</span></div>
+      <div id="chat-context" class="chat-context"></div>
+      <div id="messages" class="messages" role="log" aria-label="Conversa"></div>
+      <div id="quick" class="quick"></div>
+      <form id="chat-form" class="composer"><input id="message" required maxlength="600" autocomplete="off" aria-label="Sua mensagem"><button class="icon" aria-label="Enviar mensagem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M22 2 9 15m13-13-8 20-5-7-7-5 20-8Z"/></svg></button></form>
+    </section>
+  </main>
+  <section class="panel timeline" aria-label="Linha do dia">
+    <div class="timeline-head"><h2>Linha do dia</h2><div class="legend"><span class="study">Estudos</span><span class="project">Projetos</span></div><time id="clock"></time></div>
+    <div class="timeline-scroll"><div id="timeline" class="track"></div></div>
+  </section>
+</div>
+<dialog id="editor"></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

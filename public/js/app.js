@@ -464,23 +464,83 @@ function demoResponse(text,context,askedDay){
   if(/explica/.test(normalized)) return {role:'agent',text:`Podemos trabalhar em “${next?.text||context.name}”. Comece por um exemplo pequeno, explique com suas palavras o que aconteceu e tente repetir sem consultar o exemplo.\nPara reservar tempo, escolha “Planejar sessão”.`}
   return {role:'agent',text:next?`O próximo item do checklist é “${next.text}”. Você pode concluí-lo no painel ou me pedir para planejar um bloco na agenda.`:'Seu checklist está em dia. Você pode adicionar um item ou me pedir para planejar um bloco.'}
 }
-function send(text){
+async function checkAiHealth(){
+  const badge = $('ai-badge')
+  if(!badge) return
+  try {
+    const res = await fetch('/api/health')
+    if(!res.ok) throw new Error('offline')
+    const data = await res.json()
+    badge.textContent = data.credentials ? 'Gemini · LangChain' : 'IA sem chave'
+    badge.title = `${data.provider} · ${data.model}`
+  } catch {
+    badge.textContent = 'Modo local'
+    badge.title = 'Backend FastAPI indisponível; usando comandos locais.'
+  }
+}
+async function askLLM(text, context, requestedDay, history){
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      message: text,
+      mode: context.mode,
+      context_id: context.id,
+      context_name: context.name,
+      skill: skills[context.mode] || null,
+      selected_day: requestedDay,
+      today: selectedDay(),
+      tasks: context.tasks.map(({id, text: t, done}) => ({id, text: t, done})),
+      events: eventsFor(requestedDay).map(({title, day: d, start, end, description = '', google = false}) => ({
+        title, day: d, start, end, description, google: !!google,
+      })),
+      history: history
+        .filter((m) => !String(m.text || '').startsWith('⚠ '))
+        .slice(-12)
+        .map(({role, text: t}) => ({role, text: t})),
+    }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if(!res.ok) throw new Error(data.detail || 'Falha ao consultar a IA.')
+  return {role: 'agent', text: data.reply, ...(data.proposal ? {proposal: data.proposal} : {})}
+}
+async function send(text){
   const context=current()
-  if(!text.trim()) return
+  const trimmed=text.trim()
+  if(!trimmed) return
   if(busy.has(context.id)){toast('Aguarde a resposta atual.');return}
   const requestedState=state
   const requestedDay=day
-  chatFor(context).push({role:'user',text:text.trim()})
+  const priorHistory=[...chatFor(context)]
+  chatFor(context).push({role:'user',text:trimmed})
   busy.add(context.id)
   update()
-  setTimeout(async ()=>{
+  try {
+    const calendarAnswer = await answerCalendarQuestion(trimmed, requestedDay)
     if(state!==requestedState) return
-    const answer = await answerCalendarQuestion(text,requestedDay)
-    if(state!==requestedState) return
-    chatFor(context).push(answer ? {role:'agent',text:answer} : localCommand(text,context,requestedDay) || demoResponse(text,context,requestedDay))
+    if(calendarAnswer){
+      chatFor(context).push({role:'agent',text:calendarAnswer})
+      return
+    }
+    const localReply = localCommand(trimmed, context, requestedDay)
+    if(localReply){
+      chatFor(context).push(localReply)
+      return
+    }
+    try {
+      const llmReply = await askLLM(trimmed, context, requestedDay, priorHistory)
+      if(state!==requestedState) return
+      chatFor(context).push(llmReply)
+    } catch (err) {
+      if(state!==requestedState) return
+      const errMsg = err.message || 'IA indisponível no momento.'
+      toast(errMsg)
+      chatFor(context).push({role:'agent', text:`⚠ ${errMsg}`})
+    }
+  } finally {
     busy.delete(context.id)
-    update()
-  },850)
+    if(state===requestedState) update()
+  }
 }
 function renderAlerts(){
   const pending=state.alerts.filter(a=>!a.snooze||a.snooze<=Date.now())
@@ -553,5 +613,6 @@ function adapt(event){ document.querySelector('.sidebar').open=!event.matches }
 compact.addEventListener('change',adapt)
 adapt(compact)
 render()
+void checkAiHealth()
 
 

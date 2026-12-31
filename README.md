@@ -1,11 +1,65 @@
 # Assistente IA
 
-## Ativar a conta pessoal
+Copiloto pessoal de estudos e projetos com interface estática em `public/`, backend **FastAPI + LangChain + Gemini** em `api/` (pronto para deploy na **Vercel**), sincronização de conta via **Firebase Auth + Cloud Firestore** e integração com **Google Agenda**.
 
-1. No console Firebase, crie um projeto e registre um aplicativo **Web**. Copie o objeto público de configuração para `firebase-config.js` como valor de `window.assistantFirebaseConfig`.
-2. Em **Authentication**, habilite o provedor **Google** e inclua `guilhermemachado-dev.github.io` nos domínios autorizados.
-3. Crie o banco padrão do **Cloud Firestore** em modo de produção. Na aba de regras, publique o conteúdo de `firestore.rules`. Cada pessoa autenticada pode ler e alterar apenas seu próprio documento.
-4. Publique os arquivos do site pelo mesmo GitHub Pages. O botão **Entrar** aparece quando a configuração está preenchida. No primeiro acesso a uma conta vazia, o painel oferece copiar os dados locais. Se já houver dados na conta, abre a cópia da nuvem e mantém os dados originais do navegador no modo local.
-5. Para validar, crie uma atividade com checklist no primeiro dispositivo, aguarde **Sincronizado**, entre com a mesma conta em outro navegador e abra a atividade. Para reler os dados em uma sessão que já estava aberta, use **Minha conta → Atualizar dados**.
+## Estrutura do projeto
 
-Cada gravação verifica a revisão da conta. Se outro dispositivo tiver salvado primeiro, o painel mantém o rascunho e oferece baixá-lo antes de abrir a versão da nuvem. Esta versão armazena um documento por conta, limitado pelas regras a 900 mil caracteres para o conteúdo serializado. As credenciais administrativas não fazem parte do site.
+```text
+.
+├── api/                     # Backend FastAPI (Vercel Python Function)
+│   ├── index.py             # Entrypoint ASGI (/api/health, /api/chat + StaticFiles local)
+│   ├── config.py            # Carregamento de variáveis de ambiente (.env / Vercel)
+│   ├── schemas.py           # Contratos Pydantic (ChatRequest, ChatResponse, EventProposal)
+│   └── llm.py               # Integração LangChain + ChatGoogleGenerativeAI (Gemini)
+├── public/                  # Frontend estático (servido pela CDN da Vercel)
+│   ├── index.html
+│   ├── css/                 # style.css, auralis.css
+│   ├── js/                  # app.js, account.js, calendar.js, firebase-config.js, motion.js
+│   ├── assets/              # Imagens do humanoide, núcleo e elétrons
+│   └── fonts/               # Fontes locais
+├── vercel.json              # Configuração da Vercel (public/ + rewrite /api/* -> FastAPI)
+├── requirements.txt         # Dependências Python (FastAPI, Uvicorn, LangChain, Gemini)
+├── firebase.json            # Configuração do Firestore
+├── firestore.rules          # Regras de segurança do Firestore
+└── .env.example             # Modelo de variáveis de ambiente (sem credenciais)
+```
+
+## Como rodar localmente
+
+1. Crie e ative um ambiente virtual Python e instale as dependências:
+
+```bash
+python -m venv .venv
+# Windows (PowerShell):
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+2. Copie `.env.example` para `.env` e preencha `GEMINI_API_KEY`:
+
+```bash
+cp .env.example .env
+```
+
+3. Suba o servidor FastAPI (que também serve o frontend em `public/` localmente):
+
+```bash
+uvicorn api.index:app --reload --port 8000
+```
+
+Acesse http://localhost:8000 (e a documentação interativa da API em http://localhost:8000/api/docs).
+
+## Deploy na Vercel
+
+1. Conecte o repositório na **Vercel** (não precisa configurar Framework Preset; o `vercel.json` já define `outputDirectory: "public"` e direciona `/api/*` para `api/index.py`).
+2. Em **Project Settings → Environment Variables**, adicione:
+   - `GEMINI_API_KEY` (obrigatória — mantenha como *Sensitive/Secret*)
+   - `GEMINI_MODEL` (opcional, padrão: `gemini-helium`)
+3. No **Firebase Console → Authentication → Settings → Authorized domains**, adicione o domínio gerado pela Vercel (ex.: `seu-projeto.vercel.app`) — e remova o domínio antigo do GitHub Pages se não for mais usar.
+4. Faça o deploy. O selo no topo do chat mudará para **Gemini · LangChain** assim que `/api/health` confirmar as credenciais.
+
+## Conta pessoal (Firebase)
+
+1. No console Firebase, registre o aplicativo Web e mantenha a configuração pública em `public/js/firebase-config.js` (`window.assistantFirebaseConfig`).
+2. Em **Authentication**, habilite o provedor **Google** e autorize seu domínio da Vercel (e `localhost` para testes locais).
+3. No **Cloud Firestore**, publique o conteúdo de `firestore.rules`. Cada usuário autenticado só pode ler e alterar o próprio documento (até 900 mil caracteres serializados, com controle de revisão contra conflitos).

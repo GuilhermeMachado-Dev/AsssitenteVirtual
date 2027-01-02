@@ -90,6 +90,7 @@ class TestAssistenteAPI(unittest.TestCase):
             '  {"type":"criar_atividade","day":"2027-01-01","start":"19:00","end":"20:00","title":"Revisão JS","items":["t2","inexistente"]},\n'
             '  {"type":"adicionar_item","text":"Praticar Fetch API"},\n'
             '  {"type":"concluir_item","task_id":"t2","done":true},\n'
+            '  {"type":"reagendar_atividade","event_id":"e1","day":"2027-01-01","start":"10:00","end":"11:00"},\n'
             '  {"type":"reagendar_atividade","event_id":"e1","day":"2027-01-01","start":"20:30","end":"21:30"}\n'
             "]\n"
             ">>>"
@@ -170,6 +171,13 @@ class TestAssistenteAPI(unittest.TestCase):
 
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["text"], "")
+
+    def test_transcribe_rejects_invalid_base64_with_400(self) -> None:
+        res = self.client.post(
+            "/api/transcribe",
+            json={"audio_base64": "!!!base64-invalido-aqui!!!", "mime_type": "audio/webm"},
+        )
+        self.assertEqual(res.status_code, 400)
 
     # ---------- Firebase Auth Guard ----------
     def test_auth_required_blocks_missing_and_invalid_token(self) -> None:

@@ -21,7 +21,6 @@ class Settings:
             for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-helium").split(",")
             if m.strip()
         ]
-        self.temperature: float = float(os.getenv("GEMINI_TEMPERATURE", "0.4"))
         self.max_output_tokens: int = int(os.getenv("GEMINI_MAX_TOKENS", "2048"))
         self.allowed_origins: list[str] = [
             o.strip()

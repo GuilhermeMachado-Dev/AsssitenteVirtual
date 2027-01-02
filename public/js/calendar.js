@@ -84,6 +84,27 @@ window.updateGoogleCalendarEvent = async record => {
   }
 }
 
+window.deleteGoogleCalendarEvent = async (googleEventId, eventDay) => {
+  const c = calendarConnection
+  if (!c?.token || !googleEventId) return {ok:false, reason:'not_synced'}
+  try {
+    const response = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(googleEventId)}`, {
+      method: 'DELETE',
+      headers: {Authorization: 'Bearer ' + c.token},
+    })
+    if (!response.ok && response.status !== 404 && response.status !== 410) {
+      return {ok:false, status:response.status}
+    }
+    if (eventDay) {
+      calendarDays.delete(eventDay)
+      void window.refreshCalendarDay(eventDay)
+    }
+    return {ok:true}
+  } catch {
+    return {ok:false, reason:'network'}
+  }
+}
+
 window.createGoogleCalendarEvent = async record => {
   const c = calendarConnection
   if (!c?.token) return {ok:false, reason:'not_connected'}
@@ -131,7 +152,8 @@ window.refreshCalendarDay = async selected => {
   if (!c?.token) return
   calendarButton.textContent = 'Atualizar Google Agenda'
   if (calendarDays.has(selected)) {
-    if(day===selected) calendarStatus.textContent = calendarDays.get(selected).length ? 'Calendário principal' : 'Sem compromissos no calendário principal'
+    const cached = calendarDays.get(selected)
+    if(day===selected) calendarStatus.textContent = cached.length ? `Google Agenda (${cached.length})` : 'Sem compromissos neste dia'
     return
   }
   if (c.errors.has(selected)) {

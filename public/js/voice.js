@@ -44,8 +44,12 @@
     )
   }
 
+  let speakingNow = false
+  window.isAssistantSpeaking = () => speakingNow
+
   window.stopAssistantSpeech = () => {
     if (!hasTTS) return
+    speakingNow = false
     window.speechSynthesis.cancel()
     hero?.classList.remove('speaking')
   }
@@ -60,9 +64,9 @@
     utter.rate = 1.04
     const voice = pickPortugueseVoice()
     if (voice) utter.voice = voice
-    utter.onstart = () => hero?.classList.add('speaking')
-    utter.onend = () => hero?.classList.remove('speaking')
-    utter.onerror = () => hero?.classList.remove('speaking')
+    utter.onstart = () => { speakingNow = true; hero?.classList.add('speaking') }
+    utter.onend = () => { speakingNow = false; hero?.classList.remove('speaking') }
+    utter.onerror = () => { speakingNow = false; hero?.classList.remove('speaking') }
     window.speechSynthesis.speak(utter)
   }
 

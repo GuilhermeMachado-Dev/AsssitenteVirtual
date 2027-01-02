@@ -122,6 +122,8 @@ async def transcribe(req: TranscribeRequest, _user: dict | None = Depends(requir
         logger.info("Transcrevendo áudio com Gemini (%s)...", settings.gemini_model)
         text, used_model = await transcribe_audio(req.audio_base64, req.mime_type)
         return TranscribeResponse(text=text, model=used_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Erro ao transcrever áudio com Gemini")
         code, detail = _map_llm_error(exc)

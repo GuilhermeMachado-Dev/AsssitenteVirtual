@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import json
 import logging
 import re
@@ -134,6 +135,8 @@ def _parse_action(raw: object, req: ChatRequest) -> AssistantAction | None:
         start = str(raw.get("start") or "").strip()
         end = str(raw.get("end") or "").strip()
         if not (DATE_RE.match(day) and TIME_RE.match(start) and TIME_RE.match(end) and end > start):
+            return None
+        if day < req.today or (day == req.today and TIME_RE.match(req.now_time) and start < req.now_time):
             return None
         return AssistantAction(
             type="reagendar_atividade",
@@ -357,7 +360,12 @@ async def transcribe_audio(audio_base64: str, mime_type: str) -> tuple[str, str]
     if not settings.has_credentials:
         raise RuntimeError("GEMINI_API_KEY não configurada no servidor.")
 
-    raw_bytes = base64.b64decode(audio_base64)
+    try:
+        raw_bytes = base64.b64decode(audio_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Áudio inválido ou corrompido.") from exc
+    if not raw_bytes:
+        raise ValueError("Áudio vazio.")
     clean_mime = (mime_type.split(";")[0] or "audio/webm").strip().lower()
     if not clean_mime.startswith("audio/"):
         clean_mime = "audio/webm"

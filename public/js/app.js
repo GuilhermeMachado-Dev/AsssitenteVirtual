@@ -232,7 +232,8 @@ function openAgendaEvent(event) {
   if (!event.google) return editEvent(event)
   const dialog=$('editor')
   const close=button('Fechar','action',()=>dialog.close())
-  dialog.replaceChildren(node('h2','',event.title),node('p','',event.allDay?'Dia inteiro':event.start+' – '+event.end),node('p','','Google Agenda · Calendário principal'),close)
+  const calLabel = event.description ? `Google Agenda · ${event.description}` : 'Google Agenda · Calendário principal'
+  dialog.replaceChildren(node('h2','',event.title),node('p','',event.allDay?'Dia inteiro':event.start+' – '+event.end),node('p','',calLabel),close)
   dialog.showModal()
 }
 function editEvent(existing, proposal, confirmProposal){
@@ -301,13 +302,26 @@ function editEvent(existing, proposal, confirmProposal){
           toast(`Salva no app, mas o Google Agenda recusou: ${res?.message || 'reconecte a agenda.'}`)
         }
       })
+    } else if(existing && target.googleEventId && window.isCalendarConnected?.() && window.updateGoogleCalendarEvent){
+      toast('Atualizando no Google Agenda…')
+      void window.updateGoogleCalendarEvent(target).then(res => {
+        toast(res?.ok ? 'Atividade atualizada no app e no Google Agenda!' : 'Atualizada no app, mas não foi possível atualizar no Google Agenda.')
+      })
     } else {
       toast(existing?'Atividade atualizada.':'Atividade adicionada.')
     }
   },existing?()=>{
+    const deletedGoogleId = existing.googleEventId
+    const deletedDay = existing.day
     state.events=state.events.filter(e=>e.id!==existing.id)
     update()
-    toast('Atividade excluída.')
+    if(deletedGoogleId && window.isCalendarConnected?.() && window.deleteGoogleCalendarEvent){
+      void window.deleteGoogleCalendarEvent(deletedGoogleId, deletedDay).then(res => {
+        toast(res?.ok ? 'Atividade excluída do app e do Google Agenda.' : 'Excluída do app, mas não foi possível remover do Google Agenda.')
+      })
+    } else {
+      toast('Atividade excluída.')
+    }
   }:null,proposal?'Confirmar atividade':'Salvar')
 }
 function editTask(context,task){
@@ -343,9 +357,11 @@ function chatFor(context){
 }
 function renderChat(context, mode){
   $('chat-context').textContent=`${context.mode==='estudos'?'Estudo':'Projeto'} · ${context.name}${skills[context.mode]?` · ${skills[context.mode]}`:''}`
-  $('message').placeholder=context.mode==='estudos'?'O que vamos aprender hoje?':'Como posso ajudar no seu projeto?'
+  if(!$('chat-form')?.classList.contains('recording')){
+    $('message').placeholder=context.mode==='estudos'?'O que vamos aprender hoje?':'Como posso ajudar no seu projeto?'
+  }
   $('quick').replaceChildren(...[...mode.quick,'Comandos'].map(text=>button(text,'',()=>send(text))))
-  document.querySelector('.hero').classList.toggle('speaking',busy.has(context.id))
+  document.querySelector('.hero').classList.toggle('speaking', busy.has(context.id) || Boolean(window.isAssistantSpeaking?.()))
   const feed=$('messages')
   feed.replaceChildren(...chatFor(context).map(message=>{
     const entry=node('article',`message ${message.role}`)
@@ -609,7 +625,7 @@ function applyAiAction(context, act, silent){
     const ev=state.events.find(e=>e.id===act.event_id)
     if(!ev){ if(!silent) toast('Atividade não encontrada na agenda.'); return false }
     const clash=eventsFor(act.day).find(e=>e.id!==ev.id && e.start<act.end && e.end>act.start)
-    if(clash && !silent){
+    if(clash){
       toast(`Conflito com ${clash.title} (${clash.start}–${clash.end}). Ajuste pela Agenda.`)
       return false
     }

@@ -118,7 +118,10 @@ async function startAccounts(config) {
     account.textContent = 'Entrar'
     shell.inert = !!user
     status(user ? 'Abrindo conta…' : 'Neste navegador')
-    if (!user) return
+    if (!user) {
+      void window.checkAiHealth?.()
+      return
+    }
     const prefix = key + ':pendente:' + user.uid + ':'
     const draft = prefix + crypto.randomUUID()
     const s = {ref:dbApi.doc(db,'assistentes',user.uid), draft, revision:0, pending:null}

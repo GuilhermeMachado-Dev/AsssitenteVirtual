@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from api.config import settings
 from api.index import app
 from api.llm import _extract_structured, _safe_prefix_len
+from api.rate_limit import reset_rate_limiter
 from api.schemas import ChatRequest, EventItem, TaskItem
 
 
@@ -50,14 +51,19 @@ class TestAssistenteAPI(unittest.TestCase):
         self._orig_auth = settings.require_auth
         self._orig_emails = set(settings.allowed_emails)
         self._orig_key = settings.gemini_api_key
+        self._orig_rate = settings.rate_limit_per_minute
         settings.require_auth = False
         settings.allowed_emails = set()
         settings.gemini_api_key = "test-key"
+        settings.rate_limit_per_minute = 0
+        reset_rate_limiter()
 
     def tearDown(self) -> None:
         settings.require_auth = self._orig_auth
         settings.allowed_emails = self._orig_emails
         settings.gemini_api_key = self._orig_key
+        settings.rate_limit_per_minute = self._orig_rate
+        reset_rate_limiter()
 
     # ---------- Health ----------
     def test_health_endpoint(self) -> None:
@@ -233,6 +239,18 @@ class TestAssistenteAPI(unittest.TestCase):
             )
             self.assertEqual(res.status_code, 200)
             self.assertEqual(res.json()["reply"], "Tudo certo!")
+
+    # ---------- Rate Limit ----------
+    def test_rate_limit_returns_429_when_exceeded(self) -> None:
+        settings.rate_limit_per_minute = 2
+        fake_llm = MagicMock()
+        fake_llm.ainvoke = AsyncMock(return_value=MagicMock(content="Ok"))
+
+        with patch("api.llm._get_llm", return_value=fake_llm):
+            self.assertEqual(self.client.post("/api/chat", json=sample_payload()).status_code, 200)
+            self.assertEqual(self.client.post("/api/chat", json=sample_payload()).status_code, 200)
+            res3 = self.client.post("/api/chat", json=sample_payload())
+            self.assertEqual(res3.status_code, 429)
 
     # ---------- Validation ----------
     def test_chat_validation_rejects_empty_message(self) -> None:

@@ -15,6 +15,7 @@ service cloud.firestore {
       allow create: if ownsAccount() && valid() && request.resource.data.revision == 1;
       allow update: if ownsAccount() && valid()
         && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if ownsAccount();
     }
   }
 }

@@ -350,9 +350,12 @@ function addContext(){
   })
 }
 function chatFor(context){
+  const greet = window.currentUserName ? `Olá, ${window.currentUserName}!` : 'Olá!'
   return state.chats[context.id] ||= [{
     role:'agent',
-    text:context.mode==='estudos'?'Olá, Guilherme! Qual é o próximo passo?\nPosso te ajudar a planejar uma sessão e reservar um horário na agenda.':'Olá, Guilherme! Vamos avançar no seu projeto?\nPosso te ajudar a organizar os próximos passos e reservar um horário para executar.',
+    text:context.mode==='estudos'
+      ? `${greet} Qual é o próximo passo?\nPosso te ajudar a planejar uma sessão e reservar um horário na agenda.`
+      : `${greet} Vamos avançar no seu projeto?\nPosso te ajudar a organizar os próximos passos e reservar um horário para executar.`,
   }]
 }
 function renderChat(context, mode){

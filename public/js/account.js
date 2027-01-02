@@ -102,6 +102,23 @@ async function startAccounts(config) {
       if (s.writing) { toast('Aguarde o envio em andamento.'); return }
       if (s.pending && !confirm('Sair com alterações pendentes? A cópia fica neste navegador para sua próxima entrada.')) return
       await authApi.signOut(auth)
+    }), button('Apagar meus dados da nuvem','action danger',async ()=>{
+      if (s.writing) { toast('Aguarde o envio em andamento.'); return }
+      if (!confirm('Apagar permanentemente sua agenda, checklist e histórico salvos na nuvem?')) return
+      if (!confirm('Confirma a exclusão definitiva dos dados na nuvem? Esta ação não pode ser desfeita.')) return
+      try {
+        await dbApi.deleteDoc(s.ref)
+        const uidPrefix = key + ':pendente:' + auth.currentUser.uid + ':'
+        for (const k of Object.keys(localStorage)) {
+          if (k.startsWith(uidPrefix)) localStorage.removeItem(k)
+        }
+        s.pending = null
+        dismiss()
+        toast('Seus dados na nuvem foram apagados.')
+        await authApi.signOut(auth)
+      } catch {
+        toast('Não foi possível apagar agora. Confira se as regras do Firestore foram publicadas.')
+      }
     }), button('Fechar','action',dismiss))
     dialog.replaceChildren(content)
     dialog.showModal()
@@ -112,6 +129,7 @@ async function startAccounts(config) {
   addEventListener('online',()=>{ if(session) void flush(session) })
   authApi.onAuthStateChanged(auth, async user => {
     window.resetCalendar()
+    window.currentUserName = ''
     session = null
     accountSave = null
     display(load())
@@ -122,6 +140,7 @@ async function startAccounts(config) {
       void window.checkAiHealth?.()
       return
     }
+    window.currentUserName = (user.displayName || '').trim().split(/\s+/)[0] || ''
     const prefix = key + ':pendente:' + user.uid + ':'
     const draft = prefix + crypto.randomUUID()
     const s = {ref:dbApi.doc(db,'assistentes',user.uid), draft, revision:0, pending:null}

@@ -34,6 +34,7 @@ class Settings:
             for e in os.getenv("ALLOWED_EMAILS", "").split(",")
             if e.strip()
         }
+        self.rate_limit_per_minute: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "20"))
         self.is_vercel: bool = bool(os.getenv("VERCEL"))
 
     @property

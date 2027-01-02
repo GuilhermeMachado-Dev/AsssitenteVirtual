@@ -9,9 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .auth import require_firebase_user
 from .config import PUBLIC_DIR, settings
 from .llm import generate_chat_reply, stream_chat_reply, transcribe_audio
+from .rate_limit import enforce_rate_limit
 from .schemas import ChatRequest, ChatResponse, HealthResponse, TranscribeRequest, TranscribeResponse
 
 logger = logging.getLogger("assistente.api")
@@ -63,7 +63,7 @@ def _map_llm_error(exc: Exception) -> tuple[int, str]:
 
 
 @app.post("/api/chat", response_model=ChatResponse)
-async def chat(req: ChatRequest, _user: dict | None = Depends(require_firebase_user)) -> ChatResponse:
+async def chat(req: ChatRequest, _user: dict | None = Depends(enforce_rate_limit)) -> ChatResponse:
     if not settings.has_credentials:
         raise HTTPException(
             status_code=503,
@@ -83,7 +83,7 @@ async def chat(req: ChatRequest, _user: dict | None = Depends(require_firebase_u
 
 
 @app.post("/api/chat/stream")
-async def chat_stream(req: ChatRequest, _user: dict | None = Depends(require_firebase_user)) -> StreamingResponse:
+async def chat_stream(req: ChatRequest, _user: dict | None = Depends(enforce_rate_limit)) -> StreamingResponse:
     if not settings.has_credentials:
         raise HTTPException(
             status_code=503,
@@ -112,7 +112,7 @@ async def chat_stream(req: ChatRequest, _user: dict | None = Depends(require_fir
 
 
 @app.post("/api/transcribe", response_model=TranscribeResponse)
-async def transcribe(req: TranscribeRequest, _user: dict | None = Depends(require_firebase_user)) -> TranscribeResponse:
+async def transcribe(req: TranscribeRequest, _user: dict | None = Depends(enforce_rate_limit)) -> TranscribeResponse:
     if not settings.has_credentials:
         raise HTTPException(
             status_code=503,

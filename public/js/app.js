@@ -49,7 +49,7 @@ const save = () => {
   try { localStorage.setItem(key,JSON.stringify(state)) }
   catch { toast('O navegador não permitiu salvar os dados locais.') }
 }
-const update = () => { save(); render() }
+const update = () => { checkAgendaReminders(); save(); render() }
 function node(tag, cls, value) {
   const el = document.createElement(tag)
   if(cls) el.className=cls
@@ -74,7 +74,12 @@ function isOriginalExample(e) {
   const original = exampleEvents.find(item => item.id === e.id)
   return original && ['title','description','context','start','end'].every(k=>original[k]===e[k]) && !e.items?.length
 }
-const eventsFor=(d)=>[...state.events.filter(e=>e.day===d && !(accountSave && isOriginalExample(e))), ...(calendarDays.get(d)||[])].sort((a,b)=>a.start.localeCompare(b.start))
+const eventsFor=(d)=>{
+  const local=state.events.filter(e=>e.day===d && !(accountSave && isOriginalExample(e)))
+  const syncedIds=new Set(local.map(e=>e.googleEventId).filter(Boolean).map(id=>'google:'+id))
+  const google=(calendarDays.get(d)||[]).filter(e=>!syncedIds.has(e.id))
+  return [...local, ...google].sort((a,b)=>a.start.localeCompare(b.start))
+}
 function render(){
   const mode = modes[state.mode]
   const context = current()
@@ -107,7 +112,8 @@ function renderAgenda(){
     const row=node('div','event')
     const open=button('','event-open',()=>openAgendaEvent(e),`Abrir ${e.title}`)
     const text=node('span')
-    text.append(node('strong','',e.title),node('small','',`${e.google?'Google Agenda':modes[modeOf(e)].name}${e.description?` · ${e.description}`:''}`))
+    const tag = e.google ? 'Google Agenda' : `${modes[modeOf(e)].name}${e.googleEventId ? ' · Google Agenda' : ''}`
+    text.append(node('strong','',e.title),node('small','',`${tag}${e.description?` · ${e.description}`:''}`))
     open.append(node('time','',e.allDay?'Dia inteiro':e.start),text)
     row.append(open)
     return row
@@ -251,13 +257,22 @@ function editEvent(existing, proposal, confirmProposal){
   }
   contextField.addEventListener('change',showItems)
   showItems()
+  let syncGoogleField = null
+  if(window.isCalendarConnected?.() && !existing?.googleEventId){
+    const wrap=node('label','event-item')
+    const box=node('input')
+    box.type='checkbox'; box.name='syncGoogle'; box.value='1'; box.checked=!existing
+    wrap.append(box, node('span','','Enviar também para o Google Agenda'))
+    syncGoogleField = wrap
+  }
   let acknowledged=''
   modal(existing?'Editar atividade':proposal?'Confirmar atividade':'Nova atividade',[
     field('Atividade','title','text',event.title),contextField,
     field('Data','day','date',event.day),row,
     field('Descrição','description','textarea',event.description,false),items,
+    ...(syncGoogleField ? [syncGoogleField] : []),
   ],form=>{
-    const record={id:existing?.id||uid(),context:value(form,'context'),day:value(form,'day'),start:value(form,'start'),end:value(form,'end'),title:value(form,'title'),description:value(form,'description'),items:form.getAll('items')}
+    const record={id:existing?.id||uid(),context:value(form,'context'),day:value(form,'day'),start:value(form,'start'),end:value(form,'end'),title:value(form,'title'),description:value(form,'description'),items:form.getAll('items'),...(existing?.googleEventId?{googleEventId:existing.googleEventId}:{})}
     if(!record.title) return 'Informe o título da atividade.'
     if(record.end<=record.start) return 'O horário de fim precisa ser depois do início.'
     const clash=eventsFor(record.day).find(e=>e.id!==existing?.id&&e.start<record.end&&e.end>record.start)
@@ -267,15 +282,28 @@ function editEvent(existing, proposal, confirmProposal){
       const free=findSlot(record.day,record.start,mins(record.end)-mins(record.start),existing?.id)
       return `Conflito com ${clash.title} (${clash.start}–${clash.end}). ${free?`Outra opção: ${free.start}–${free.end}. `:''}Salve de novo para confirmar a sobreposição.`
     }
-    if(existing) Object.assign(existing,record)
-    else state.events.push(record)
-    const mode=modeOf(record)
-    day=record.day
+    const target = existing ? Object.assign(existing, record) : (state.events.push(record), record)
+    const mode=modeOf(target)
+    day=target.day
     state.mode=mode
-    state.active[mode]=record.context
-    confirmProposal?.(record)
+    state.active[mode]=target.context
+    confirmProposal?.(target)
     update()
-    toast(existing?'Atividade atualizada.':'Atividade adicionada.')
+    const shouldSync = form.get('syncGoogle') === '1'
+    if(shouldSync && window.createGoogleCalendarEvent){
+      toast('Salvando no Google Agenda…')
+      void window.createGoogleCalendarEvent(target).then(res => {
+        if(res?.ok){
+          target.googleEventId = res.id
+          update()
+          toast('Atividade salva e enviada ao Google Agenda!')
+        } else {
+          toast(`Salva no app, mas o Google Agenda recusou: ${res?.message || 'reconecte a agenda.'}`)
+        }
+      })
+    } else {
+      toast(existing?'Atividade atualizada.':'Atividade adicionada.')
+    }
   },existing?()=>{
     state.events=state.events.filter(e=>e.id!==existing.id)
     update()
@@ -321,7 +349,13 @@ function renderChat(context, mode){
   const feed=$('messages')
   feed.replaceChildren(...chatFor(context).map(message=>{
     const entry=node('article',`message ${message.role}`)
-    entry.append(node('small','',message.role==='user'?'Você':'Assistente IA'),node('div','bubble',message.text))
+    const bubble=node('div',`bubble${message.role==='agent'?' md':''}${message.streaming?' streaming':''}`)
+    if(message.role==='agent' && window.renderMarkdown){
+      bubble.replaceChildren(window.renderMarkdown(message.text || (message.streaming ? '…' : '')))
+    } else {
+      bubble.textContent=message.text
+    }
+    entry.append(node('small','',message.role==='user'?'Você':'Assistente IA'),bubble)
     if(message.deletion && !message.applied){
       const {kind,id,label}=message.deletion
       const actions=node('div','actions')
@@ -338,7 +372,51 @@ function renderChat(context, mode){
       }),button('Cancelar','action',()=>{message.applied=true;message.text='Exclusão cancelada.';update()}))
       entry.append(actions)
     }
-    if(message.proposal&&!message.applied){
+    if(message.actions?.length){
+      const box=node('div','ai-actions')
+      const pendingQuick=message.actions.filter(a=>!a.status && a.type!=='criar_atividade')
+      if(pendingQuick.length>=2){
+        const bar=node('div','actions')
+        bar.append(button(`Aplicar tudo (${pendingQuick.length})`,'action primary',()=>{
+          let ok=0
+          for(const act of pendingQuick){
+            if(applyAiAction(context,act,true)) ok++
+          }
+          update()
+          if(ok) toast(`${ok} ações aplicadas.`)
+        }))
+        box.append(bar)
+      }
+      for(const act of message.actions){
+        const card=node('div',`ai-card${act.status?' done':''}`)
+        card.append(node('span','',describeAiAction(act)))
+        const btns=node('div','ai-card-btns')
+        if(act.status==='applied'){
+          btns.append(node('small','','✓ Aplicada'))
+        } else if(act.status==='dismissed'){
+          btns.append(node('small','','Descartada'))
+        } else if(act.type==='criar_atividade'){
+          btns.append(
+            button('Revisar e confirmar','action primary',()=>editEvent(null,{
+              context:act.context||context.id,day:act.day,start:act.start,end:act.end,
+              title:act.title,description:act.description||'',items:act.items||[],
+            },record=>{
+              act.status='applied'
+              chatFor(context).push({role:'agent',text:`Atividade reservada para ${dateLabel(record.day)}, das ${record.start} às ${record.end}.`})
+            })),
+            button('×','icon',()=>{act.status='dismissed';update()},'Descartar ação'),
+          )
+        } else {
+          btns.append(
+            button('Aplicar','action primary',()=>{if(applyAiAction(context,act,false)) update()}),
+            button('×','icon',()=>{act.status='dismissed';update()},'Descartar ação'),
+          )
+        }
+        card.append(btns)
+        box.append(card)
+      }
+      entry.append(box)
+    } else if(message.proposal&&!message.applied){
       const actions=node('div','actions')
       actions.append(button('Revisar e confirmar','action primary',()=>editEvent(null,message.proposal,record=>{
         message.applied=true
@@ -348,7 +426,7 @@ function renderChat(context, mode){
     }
     return entry
   }))
-  if(busy.has(context.id)) feed.append(node('p','empty','Preparando resposta…'))
+  if(busy.has(context.id) && !chatFor(context).some(m=>m.streaming)) feed.append(node('p','empty','Preparando resposta…'))
   feed.scrollTop=feed.scrollHeight
 }
 function findSlot(date,start,duration,exclude){
@@ -435,7 +513,19 @@ function localCommand(text, context, selectedDate) {
   Object.assign(record,{day:date,start:clockText(start),end:clockText(end)})
   if(!previous) state.events.push(record)
   if(current()?.id===context.id && day===selectedDate) day=date
-  return reply(`${move?'Reagendei':'Marquei'} “${record.title}” para ${dateLabel(date)}, das ${record.start} às ${record.end}.`)
+  if(window.isCalendarConnected?.()){
+    if(!previous && window.createGoogleCalendarEvent){
+      void window.createGoogleCalendarEvent(record).then(res => {
+        if(res?.ok){ record.googleEventId = res.id; update(); toast('Também salvo no Google Agenda!') }
+        else toast(`Salvo no app, mas o Google Agenda recusou: ${res?.message || 'reconecte a agenda.'}`)
+      })
+    } else if(previous?.googleEventId && window.updateGoogleCalendarEvent){
+      void window.updateGoogleCalendarEvent(record).then(res => {
+        if(res?.ok) toast('Horário atualizado no Google Agenda!')
+      })
+    }
+  }
+  return reply(`${move?'Reagendei':'Marquei'} “${record.title}” para ${dateLabel(date)}, das ${record.start} às ${record.end}.${window.isCalendarConnected?.()?' (sincronizando com Google Agenda)':''}`)
 }
 function demoResponse(text,context,askedDay){
   const normalized=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -464,6 +554,10 @@ function demoResponse(text,context,askedDay){
   if(/explica/.test(normalized)) return {role:'agent',text:`Podemos trabalhar em “${next?.text||context.name}”. Comece por um exemplo pequeno, explique com suas palavras o que aconteceu e tente repetir sem consultar o exemplo.\nPara reservar tempo, escolha “Planejar sessão”.`}
   return {role:'agent',text:next?`O próximo item do checklist é “${next.text}”. Você pode concluí-lo no painel ou me pedir para planejar um bloco na agenda.`:'Seu checklist está em dia. Você pode adicionar um item ou me pedir para planejar um bloco.'}
 }
+window.authHeaders = async function authHeaders(){
+  const token = await window.getAuthToken?.()
+  return token ? {Authorization: 'Bearer ' + token} : {}
+}
 async function checkAiHealth(){
   const badge = $('ai-badge')
   if(!badge) return
@@ -471,38 +565,144 @@ async function checkAiHealth(){
     const res = await fetch('/api/health')
     if(!res.ok) throw new Error('offline')
     const data = await res.json()
-    badge.textContent = data.credentials ? 'Gemini · LangChain' : 'IA sem chave'
-    badge.title = `${data.provider} · ${data.model}`
+    const hasUser = Boolean(await window.getAuthToken?.())
+    if(!data.credentials){
+      badge.textContent = 'IA sem chave'
+    } else if(data.auth_required && !hasUser){
+      badge.textContent = 'Entrar p/ IA'
+    } else {
+      badge.textContent = 'Gemini · LangChain'
+    }
+    badge.title = `${data.provider} · ${data.model}${data.auth_required ? ' · protegido por login' : ''}`
   } catch {
     badge.textContent = 'Modo local'
     badge.title = 'Backend FastAPI indisponível; usando comandos locais.'
   }
 }
+window.checkAiHealth = checkAiHealth
+function describeAiAction(act){
+  if(act.type==='criar_atividade') return `▦ Criar: ${act.title} (${dateLabel(act.day)} · ${act.start}–${act.end})`
+  if(act.type==='reagendar_atividade') return `↻ Reagendar: ${act.title||'Atividade'} → ${dateLabel(act.day)} · ${act.start}–${act.end}`
+  if(act.type==='adicionar_item') return `＋ Checklist: ${act.text}`
+  if(act.type==='concluir_item') return `${act.done?'☑ Concluir':'☐ Reabrir'}: ${act.text||'Item'}`
+  return 'Ação sugerida'
+}
+function applyAiAction(context, act, silent){
+  const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+  if(act.type==='adicionar_item'){
+    if(!context.tasks.some(t=>norm(t.text)===norm(act.text))){
+      context.tasks.push({id:uid(),text:act.text,done:false})
+    }
+    act.status='applied'
+    if(!silent) toast(`Item adicionado: ${act.text}`)
+    return true
+  }
+  if(act.type==='concluir_item'){
+    const task=context.tasks.find(t=>t.id===act.task_id) || context.tasks.find(t=>norm(t.text)===norm(act.text))
+    if(!task){ if(!silent) toast('Item não encontrado no checklist.'); return false }
+    task.done=!!act.done
+    act.status='applied'
+    if(!silent) toast(task.done?`Concluído: ${task.text}`:`Reaberto: ${task.text}`)
+    return true
+  }
+  if(act.type==='reagendar_atividade'){
+    const ev=state.events.find(e=>e.id===act.event_id)
+    if(!ev){ if(!silent) toast('Atividade não encontrada na agenda.'); return false }
+    const clash=eventsFor(act.day).find(e=>e.id!==ev.id && e.start<act.end && e.end>act.start)
+    if(clash && !silent){
+      toast(`Conflito com ${clash.title} (${clash.start}–${clash.end}). Ajuste pela Agenda.`)
+      return false
+    }
+    ev.day=act.day; ev.start=act.start; ev.end=act.end
+    day=act.day
+    act.status='applied'
+    if(ev.googleEventId && window.isCalendarConnected?.() && window.updateGoogleCalendarEvent){
+      void window.updateGoogleCalendarEvent(ev)
+    }
+    if(!silent) toast(`Reagendado: ${ev.title} (${act.start}–${act.end})`)
+    return true
+  }
+  return false
+}
+function buildChatPayload(text, context, requestedDay, history){
+  const now = new Date()
+  return {
+    message: text,
+    mode: context.mode,
+    context_id: context.id,
+    context_name: context.name,
+    skill: skills[context.mode] || null,
+    selected_day: requestedDay,
+    today: selectedDay(),
+    now_time: clockText(now.getHours() * 60 + now.getMinutes()),
+    tasks: context.tasks.map(({id, text: t, done}) => ({id, text: t, done})),
+    events: eventsFor(requestedDay).map(({id = '', title, day: d, start, end, description = '', google = false}) => ({
+      id, title, day: d, start, end, description, google: !!google,
+    })),
+    history: history
+      .filter((m) => !m.streaming && !String(m.text || '').startsWith('⚠ '))
+      .slice(-12)
+      .map(({role, text: t}) => ({role, text: t})),
+  }
+}
 async function askLLM(text, context, requestedDay, history){
   const res = await fetch('/api/chat', {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      message: text,
-      mode: context.mode,
-      context_id: context.id,
-      context_name: context.name,
-      skill: skills[context.mode] || null,
-      selected_day: requestedDay,
-      today: selectedDay(),
-      tasks: context.tasks.map(({id, text: t, done}) => ({id, text: t, done})),
-      events: eventsFor(requestedDay).map(({title, day: d, start, end, description = '', google = false}) => ({
-        title, day: d, start, end, description, google: !!google,
-      })),
-      history: history
-        .filter((m) => !String(m.text || '').startsWith('⚠ '))
-        .slice(-12)
-        .map(({role, text: t}) => ({role, text: t})),
-    }),
+    headers: {'Content-Type': 'application/json', ...(await window.authHeaders())},
+    body: JSON.stringify(buildChatPayload(text, context, requestedDay, history)),
   })
   const data = await res.json().catch(() => ({}))
   if(!res.ok) throw new Error(data.detail || 'Falha ao consultar a IA.')
-  return {role: 'agent', text: data.reply, ...(data.proposal ? {proposal: data.proposal} : {})}
+  return {
+    role: 'agent',
+    text: data.reply,
+    ...(data.actions?.length ? {actions: data.actions} : {}),
+    ...(data.proposal ? {proposal: data.proposal} : {}),
+  }
+}
+async function askLLMStream(text, context, requestedDay, history, onDelta){
+  const res = await fetch('/api/chat/stream', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', ...(await window.authHeaders())},
+    body: JSON.stringify(buildChatPayload(text, context, requestedDay, history)),
+  })
+  if(!res.ok){
+    const data = await res.json().catch(() => ({}))
+    throw new Error(data.detail || 'Falha ao consultar a IA.')
+  }
+  if(!res.body) return askLLM(text, context, requestedDay, history)
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = ''
+  let finalReply = null
+
+  while(true){
+    const {value, done} = await reader.read()
+    if(done) break
+    buffer += decoder.decode(value, {stream: true})
+    const chunks = buffer.split('\n\n')
+    buffer = chunks.pop() || ''
+    for(const raw of chunks){
+      const line = raw.split('\n').find(l => l.startsWith('data: '))
+      if(!line) continue
+      const evt = JSON.parse(line.slice(6))
+      if(evt.type === 'delta' && evt.text){
+        onDelta(evt.text)
+      } else if(evt.type === 'done'){
+        finalReply = {
+          role: 'agent',
+          text: evt.reply,
+          ...(evt.actions?.length ? {actions: evt.actions} : {}),
+          ...(evt.proposal ? {proposal: evt.proposal} : {}),
+        }
+      } else if(evt.type === 'error'){
+        throw new Error(evt.detail || 'Falha no streaming da IA.')
+      }
+    }
+  }
+  if(!finalReply) throw new Error('A resposta foi interrompida antes de concluir.')
+  return finalReply
 }
 async function send(text){
   const context=current()
@@ -515,36 +715,130 @@ async function send(text){
   chatFor(context).push({role:'user',text:trimmed})
   busy.add(context.id)
   update()
+  let draftMsg = null
   try {
+    if(window.isCalendarConnected?.()) await window.refreshCalendarDay?.(requestedDay)
+    if(state!==requestedState) return
     const calendarAnswer = await answerCalendarQuestion(trimmed, requestedDay)
     if(state!==requestedState) return
     if(calendarAnswer){
       chatFor(context).push({role:'agent',text:calendarAnswer})
+      window.speakAssistantReply?.(calendarAnswer)
       return
     }
     const localReply = localCommand(trimmed, context, requestedDay)
     if(localReply){
       chatFor(context).push(localReply)
+      window.speakAssistantReply?.(localReply.text)
       return
     }
+    draftMsg = {role:'agent', text:'', streaming:true}
+    chatFor(context).push(draftMsg)
+    render()
     try {
-      const llmReply = await askLLM(trimmed, context, requestedDay, priorHistory)
+      const llmReply = await askLLMStream(trimmed, context, requestedDay, priorHistory, delta => {
+        if(state!==requestedState) return
+        draftMsg.text += delta
+        if(current()?.id===context.id) renderChat(context, modes[state.mode])
+      })
       if(state!==requestedState) return
-      chatFor(context).push(llmReply)
+      delete draftMsg.streaming
+      Object.assign(draftMsg, llmReply)
+      window.speakAssistantReply?.(llmReply.text)
     } catch (err) {
       if(state!==requestedState) return
       const errMsg = err.message || 'IA indisponível no momento.'
       toast(errMsg)
-      chatFor(context).push({role:'agent', text:`⚠ ${errMsg}`})
+      delete draftMsg.streaming
+      draftMsg.text = `⚠ ${errMsg}`
     }
   } finally {
+    if(draftMsg) delete draftMsg.streaming
     busy.delete(context.id)
     if(state===requestedState) update()
   }
 }
+let audioCtx = null
+let bellRepeatTimer = null
+function playBellChime(){
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if(!Ctx) return
+    audioCtx ||= new Ctx()
+    if(audioCtx.state === 'suspended') void audioCtx.resume()
+    const now = audioCtx.currentTime
+    // Dois tons harmônicos suaves (Lá5 -> Mi6) estilo notificação futurista.
+    for(const [freq, delay, dur, peak] of [[880, 0, 0.32, 0.14], [1318.5, 0.11, 0.42, 0.11]]){
+      const osc = audioCtx.createOscillator()
+      const gain = audioCtx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + delay)
+      gain.gain.setValueAtTime(0.0001, now + delay)
+      gain.gain.exponentialRampToValueAtTime(peak, now + delay + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur)
+      osc.connect(gain)
+      gain.connect(audioCtx.destination)
+      osc.start(now + delay)
+      osc.stop(now + delay + dur + 0.02)
+    }
+  } catch {}
+}
+function syncBellRepeat(active){
+  if(active && !bellRepeatTimer){
+    bellRepeatTimer = setInterval(() => {
+      const stillPending = state.alerts.some(a => (!a.snooze || a.snooze <= Date.now()) && !a.read)
+      if(!stillPending){ syncBellRepeat(false); return }
+      playBellChime()
+    }, 30000)
+  } else if(!active && bellRepeatTimer){
+    clearInterval(bellRepeatTimer)
+    bellRepeatTimer = null
+  }
+}
+function notifyBrowser(title, body){
+  if(typeof Notification==='undefined' || Notification.permission!=='granted') return
+  try { new Notification(title, {body}) } catch {}
+}
+function checkAgendaReminders(){
+  const todayStr = selectedDay()
+  const now = new Date()
+  const nowMins = now.getHours() * 60 + now.getMinutes()
+  let added = false
+
+  // Remove lembretes automáticos antigos de dias anteriores já lidos para não acumular.
+  state.alerts = state.alerts.filter(a => !a.reminderKey || !a.read || a.day === todayStr)
+
+  for(const e of eventsFor(todayStr)){
+    if(e.allDay || !e.start) continue
+    const startMins = mins(e.start)
+    const diff = startMins - nowMins
+    if(diff < -5 || diff > 15) continue
+    const reminderKey = `agenda:${e.id}:${e.day}:${e.start}`
+    if(state.alerts.some(a => a.reminderKey === reminderKey)) continue
+    const title = diff > 0 ? `Em ${diff} min · ${e.title}` : `Começando agora · ${e.title}`
+    const text = `${e.start}–${e.end}${e.google ? ' · Google Agenda' : ''}${e.description ? ` · ${e.description}` : ''}`
+    state.alerts.unshift({
+      id: uid(),
+      reminderKey,
+      context: e.google ? null : e.context,
+      day: e.day,
+      title,
+      text,
+      read: false,
+    })
+    notifyBrowser(title, text)
+    playBellChime()
+    toast(`🔔 ${title}`)
+    added = true
+  }
+  if(added) save()
+}
 function renderAlerts(){
   const pending=state.alerts.filter(a=>!a.snooze||a.snooze<=Date.now())
-  $('unread').hidden=!pending.some(a=>!a.read)
+  const hasUnread=pending.some(a=>!a.read)
+  $('unread').hidden=!hasUnread
+  $('bell').classList.toggle('ringing', hasUnread)
+  syncBellRepeat(hasUnread)
   const section=$('notifications')
   section.replaceChildren(node('div','heading'))
   section.firstChild.append(node('h2','','Notificações'),button('×','icon',toggleBell,'Fechar notificações'))
@@ -554,14 +848,15 @@ function renderAlerts(){
     const actions=node('div','actions')
     actions.append(
       button('Abrir','action',()=>{
-        const context=byContext(a.context)
-        state.mode=context.mode; state.active[context.mode]=context.id
+        const context=a.context ? byContext(a.context) : null
+        if(context){ state.mode=context.mode; state.active[context.mode]=context.id }
+        if(a.day) day=a.day
         a.read=true
         toggleBell()
         update()
-        document.querySelector('.checklist').closest('details').open=true
-        document.querySelector('.checklist').scrollIntoView({block:'nearest'})
-        $('context').focus({preventScroll:true})
+        const target = a.reminderKey ? document.querySelector('.agenda') : document.querySelector('.checklist')
+        target?.closest('details') && (target.closest('details').open=true)
+        target?.scrollIntoView({block:'nearest'})
       }),
       button('Adiar 15 min','action',()=>{a.snooze=Date.now()+900000;a.read=false;update();toast('Alerta adiado por 15 minutos.')}),
       button('Marcar como lido','action',()=>{a.read=true;update()}))
@@ -569,12 +864,28 @@ function renderAlerts(){
     row.append(actions)
     section.append(row)
   }
-  if(!pending.length) section.append(node('p','','Nenhum aviso neste momento.'))
-  section.append(button('Gerar alerta de teste','link',()=>{
+  if(!pending.length) section.append(node('p','','Nenhum aviso neste momento. Lembretes disparam automaticamente 15 min antes das atividades de hoje.'))
+  const footer=node('div','actions')
+  if(typeof Notification!=='undefined' && Notification.permission==='default'){
+    footer.append(button('Ativar avisos do navegador','link',async ()=>{
+      const perm=await Notification.requestPermission()
+      renderAlerts()
+      toast(perm==='granted'?'Avisos do navegador ativados!':'Permissão de avisos não concedida.')
+    }))
+  }
+  if(state.alerts.some(a=>a.read)){
+    footer.append(button('Limpar lidos','link',()=>{
+      state.alerts=state.alerts.filter(a=>!a.read)
+      update()
+    }))
+  }
+  footer.append(button('Gerar alerta de teste','link',()=>{
     const context=current()
     state.alerts.unshift({id:uid(),context:context.id,title:'Prazo próximo · Demo',text:`${context.name}: confira o checklist antes da entrega.`,read:false})
+    playBellChime()
     update()
   }))
+  section.append(footer)
 }
 function toggleBell(){
   const section=$('notifications')
@@ -607,11 +918,12 @@ $('chat-form').addEventListener('submit',event=>{
   send($('message').value)
   $('message').value=''
 })
-setInterval(()=>{renderClock();renderAlerts()},15000)
+setInterval(()=>{renderClock();checkAgendaReminders();renderAlerts()},15000)
 const compact=matchMedia('(max-width: 640px)')
 function adapt(event){ document.querySelector('.sidebar').open=!event.matches }
 compact.addEventListener('change',adapt)
 adapt(compact)
+checkAgendaReminders()
 render()
 void checkAiHealth()
 

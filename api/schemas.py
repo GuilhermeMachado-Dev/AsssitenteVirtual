@@ -11,6 +11,7 @@ class TaskItem(BaseModel):
 
 
 class EventItem(BaseModel):
+    id: str = ""
     title: str
     day: str
     start: str
@@ -32,6 +33,7 @@ class ChatRequest(BaseModel):
     skill: str | None = None
     selected_day: str = Field(..., min_length=10, max_length=10)
     today: str = Field(..., min_length=10, max_length=10)
+    now_time: str = ""
     tasks: list[TaskItem] = Field(default_factory=list)
     events: list[EventItem] = Field(default_factory=list)
     history: list[HistoryItem] = Field(default_factory=list)
@@ -47,9 +49,27 @@ class EventProposal(BaseModel):
     items: list[str] = Field(default_factory=list)
 
 
+class AssistantAction(BaseModel):
+    type: Literal["criar_atividade", "reagendar_atividade", "adicionar_item", "concluir_item"]
+    # Para criar_atividade / reagendar_atividade
+    context: str | None = None
+    event_id: str | None = None
+    day: str | None = None
+    start: str | None = None
+    end: str | None = None
+    title: str | None = None
+    description: str = ""
+    items: list[str] = Field(default_factory=list)
+    # Para adicionar_item / concluir_item
+    task_id: str | None = None
+    text: str | None = None
+    done: bool | None = None
+
+
 class ChatResponse(BaseModel):
     reply: str
     proposal: EventProposal | None = None
+    actions: list[AssistantAction] = Field(default_factory=list)
     model: str
 
 
@@ -59,3 +79,14 @@ class HealthResponse(BaseModel):
     framework: str
     model: str
     credentials: bool
+    auth_required: bool = False
+
+
+class TranscribeRequest(BaseModel):
+    audio_base64: str = Field(..., min_length=16, max_length=6_000_000)
+    mime_type: str = Field(default="audio/webm", max_length=80)
+
+
+class TranscribeResponse(BaseModel):
+    text: str
+    model: str

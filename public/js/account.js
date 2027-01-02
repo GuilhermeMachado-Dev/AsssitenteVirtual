@@ -8,6 +8,10 @@ async function startAccounts(config) {
   const firebase = app.initializeApp(config)
   const auth = authApi.getAuth(firebase)
   const db = dbApi.getFirestore(firebase)
+  window.getAuthToken = async () => {
+    try { return auth.currentUser ? await auth.currentUser.getIdToken() : null }
+    catch { return null }
+  }
   const account = $('account')
   const status = text => { $('sync-status').textContent = text; account.title = text }
   const shell = document.querySelector('.shell')
@@ -143,6 +147,7 @@ async function startAccounts(config) {
       renderTimeline()
       account.textContent = 'Minha conta'
       status(s.conflict ? 'Conflito · abra a conta' : 'Sincronizado')
+      void window.checkAiHealth?.()
       if (!saved.exists() || s.pending) queue(s, JSON.stringify(state))
     } catch {
       if (session !== s) return

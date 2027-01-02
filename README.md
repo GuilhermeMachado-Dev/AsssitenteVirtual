@@ -54,9 +54,20 @@ Acesse http://localhost:8000 (e a documentação interativa da API em http://loc
 1. Conecte o repositório na **Vercel** (não precisa configurar Framework Preset; o `vercel.json` já define `outputDirectory: "public"` e direciona `/api/*` para `api/index.py`).
 2. Em **Project Settings → Environment Variables**, adicione:
    - `GEMINI_API_KEY` (obrigatória — mantenha como *Sensitive/Secret*)
-   - `GEMINI_MODEL` (opcional, padrão: `gemini-helium`)
+   - `GEMINI_MODEL` (opcional, padrão: `gemini-3.5-flash-lite`)
+   - `REQUIRE_AUTH=true` (recomendado em produção — exige login Firebase válido nas rotas `/api/chat`, `/api/chat/stream` e `/api/transcribe`)
+   - `FIREBASE_PROJECT_ID=assistente-ia-ep`
+   - `ALLOWED_EMAILS` (opcional — lista de e-mails autorizados separados por vírgula)
 3. No **Firebase Console → Authentication → Settings → Authorized domains**, adicione o domínio gerado pela Vercel (ex.: `seu-projeto.vercel.app`) — e remova o domínio antigo do GitHub Pages se não for mais usar.
-4. Faça o deploy. O selo no topo do chat mudará para **Gemini · LangChain** assim que `/api/health` confirmar as credenciais.
+4. Faça o deploy. O selo no topo do chat mudará para **Gemini · LangChain** assim que `/api/health` confirmar as credenciais (ou **Entrar p/ IA** se `REQUIRE_AUTH=true` e você ainda não estiver logado).
+
+## Testes automatizados
+
+```bash
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+# ou, se tiver pytest instalado:
+pytest -v
+```
 
 ## Conta pessoal (Firebase)
 

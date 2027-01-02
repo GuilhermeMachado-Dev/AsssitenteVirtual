@@ -28,6 +28,13 @@ class Settings:
             for o in os.getenv("ALLOWED_ORIGINS", "*").split(",")
             if o.strip()
         ]
+        self.firebase_project_id: str = (os.getenv("FIREBASE_PROJECT_ID") or "assistente-ia-ep").strip()
+        self.require_auth: bool = (os.getenv("REQUIRE_AUTH") or "false").strip().lower() in ("1", "true", "yes", "on")
+        self.allowed_emails: set[str] = {
+            e.strip().lower()
+            for e in os.getenv("ALLOWED_EMAILS", "").split(",")
+            if e.strip()
+        }
         self.is_vercel: bool = bool(os.getenv("VERCEL"))
 
     @property
